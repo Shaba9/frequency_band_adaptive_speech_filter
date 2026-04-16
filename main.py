@@ -140,3 +140,29 @@ wavfile.write(
 print("✅ Restaurant-tuned enhancement complete")
 print("➡ Output is now significantly louder and clearer")
 print(f"Saved as: {OUTPUT_FILE}")
+
+# =====================================
+# Save spectrograms (RESTORED)
+# =====================================
+
+plt.figure(figsize=(10, 4))
+plt.specgram(signal, Fs=fs, NFFT=1024, noverlap=512, cmap="inferno")
+plt.title("Input Noisy Signal Spectrogram")
+plt.xlabel("Time (s)")
+plt.ylabel("Frequency (Hz)")
+plt.colorbar(label="Intensity (dB)")
+plt.tight_layout()
+plt.savefig("outputs/noisy_spectrogram.png")
+plt.close()
+
+plt.figure(figsize=(10, 4))
+plt.specgram(enhanced, Fs=fs, NFFT=1024, noverlap=512, cmap="inferno")
+plt.title("Enhanced Speech Spectrogram")
+plt.xlabel("Time (s)")
+plt.ylabel("Frequency (Hz)")
+plt.colorbar(label="Intensity (dB)")
+plt.tight_layout()
+plt.savefig("outputs/enhanced_spectrogram.png")
+plt.close()
+
+print("📊 Spectrograms saved to outputs/")
