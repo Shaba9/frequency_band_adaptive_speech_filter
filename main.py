@@ -7,14 +7,14 @@ import os
 # =====================================
 # Configuration (TUNED FOR RESTAURANT)
 # =====================================
-INPUT_FILE = "sp27_restaurant_sn10.wav"
+INPUT_FILE = "sp28_restaurant_sn10.wav"
 OUTPUT_FILE = "outputs/output_enhanced.wav"
 
 NOISE_DURATION_SEC = 0.5
 NFFT = 1024
 HOP = 256
 
-TARGET_RMS_DB = -16    # MUCH LOUDER than before
+TARGET_RMS_DB = -10    # Volume of audio output
 EPS = 1e-10
 
 os.makedirs("outputs", exist_ok=True)
@@ -123,7 +123,7 @@ enhanced = enhanced[:len(signal)]
 # Loudness recovery (THIS FIXES LOW VOLUME)
 # =====================================
 enhanced = rms_normalize(enhanced, TARGET_RMS_DB)
-enhanced = soft_compressor(enhanced, threshold=0.25, ratio=3)
+enhanced = soft_compressor(enhanced, threshold=0.15, ratio=3)
 
 # Final peak safety
 enhanced /= np.max(np.abs(enhanced) + EPS)
