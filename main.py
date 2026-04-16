@@ -4,21 +4,43 @@ from scipy.signal import stft, istft
 import matplotlib.pyplot as plt
 import os
 
-# ---------------------------
-# Configuration
-# ---------------------------
+# =====================================
+# Configuration (TUNED FOR RESTAURANT)
+# =====================================
 INPUT_FILE = "sp27_restaurant_sn10.wav"
 OUTPUT_FILE = "outputs/output_enhanced.wav"
-NOISE_DURATION_SEC = 0.5   # assumed noise-only segment
+
+NOISE_DURATION_SEC = 0.5
 NFFT = 1024
 HOP = 256
+
+TARGET_RMS_DB = -16    # MUCH LOUDER than before
 EPS = 1e-10
 
 os.makedirs("outputs", exist_ok=True)
 
-# ---------------------------
+# =====================================
+# Utility functions
+# =====================================
+def rms_normalize(x, target_db):
+    rms = np.sqrt(np.mean(x**2))
+    target_rms = 10 ** (target_db / 20)
+    return x * (target_rms / (rms + EPS))
+
+def soft_compressor(x, threshold=0.3, ratio=4):
+    """
+    Simple speech compressor
+    """
+    y = np.copy(x)
+    over = np.abs(x) > threshold
+    y[over] = np.sign(x[over]) * (
+        threshold + (np.abs(x[over]) - threshold) / ratio
+    )
+    return y
+
+# =====================================
 # Load audio
-# ---------------------------
+# =====================================
 fs, signal = wavfile.read(INPUT_FILE)
 
 if signal.ndim > 1:
@@ -27,9 +49,9 @@ if signal.ndim > 1:
 signal = signal.astype(np.float32)
 signal /= np.max(np.abs(signal) + EPS)
 
-# ---------------------------
+# =====================================
 # STFT
-# ---------------------------
+# =====================================
 f, t, Zxx = stft(
     signal,
     fs=fs,
@@ -38,87 +60,83 @@ f, t, Zxx = stft(
     boundary=None
 )
 
-magnitude = np.abs(Zxx)
+mag = np.abs(Zxx)
 phase = np.angle(Zxx)
-power = magnitude ** 2
+power = mag**2
 
-# ---------------------------
-# Noise power estimation
-# ---------------------------
-num_noise_frames = int(NOISE_DURATION_SEC * fs / HOP)
-num_noise_frames = max(1, num_noise_frames)
-
+# =====================================
+# Noise estimation
+# =====================================
+num_noise_frames = max(1, int(NOISE_DURATION_SEC * fs / HOP))
 noise_power = np.mean(power[:, :num_noise_frames], axis=1, keepdims=True)
 
-# ---------------------------
-# A‑posteriori SNR
-# ---------------------------
+# =====================================
+# Posterior SNR
+# =====================================
 snr_post = power / (noise_power + EPS)
 
-# ---------------------------
-# Wiener‑style gain (soft mask)
-# ---------------------------
-gain = snr_post / (snr_post + 1.0)
+# =====================================
+# Over-subtracted Wiener gain (KEY TUNING)
+# =====================================
+alpha = 1.5   # stronger noise suppression
+beta = 0.6    # preserve speech presence
 
-# Optional floor to reduce musical noise
-gain = np.maximum(gain, 0.05)
+gain = (snr_post / (snr_post + alpha)) ** beta
+gain = np.clip(gain, 0.02, 1.0)
 
-# ---------------------------
-# Apply speech‑band emphasis (optional but helpful)
-# ---------------------------
-speech_band = (f >= 300) & (f <= 3400)
-gain[~speech_band, :] *= 0.5
+# =====================================
+# Frequency-dependent suppression (restaurant-specific)
+# =====================================
+for i, freq in enumerate(f):
+    if freq < 300:
+        gain[i, :] *= 0.05    # kill rumble
+    elif freq < 500:
+        gain[i, :] *= 0.4
+    elif freq > 3500:
+        gain[i, :] *= 0.6
 
-# ---------------------------
-# Reconstruct enhanced STFT
-# ---------------------------
-Zxx_enhanced = gain * magnitude * np.exp(1j * phase)
+# =====================================
+# Temporal smoothing (VERY important)
+# =====================================
+for i in range(1, gain.shape[1]):
+    gain[:, i] = 0.8 * gain[:, i-1] + 0.2 * gain[:, i]
 
-# ---------------------------
+# =====================================
+# Apply enhancement
+# =====================================
+Zxx_enhanced = gain * mag * np.exp(1j * phase)
+
+# =====================================
 # ISTFT
-# ---------------------------
-_, enhanced_signal = istft(
+# =====================================
+_, enhanced = istft(
     Zxx_enhanced,
     fs=fs,
     nperseg=NFFT,
     noverlap=NFFT - HOP,
-    input_onesided=True,
     boundary=None
 )
 
-enhanced_signal = enhanced_signal[:len(signal)]
-enhanced_signal /= np.max(np.abs(enhanced_signal) + EPS)
+enhanced = enhanced[:len(signal)]
 
-wavfile.write(OUTPUT_FILE, fs, enhanced_signal.astype(np.float32))
+# =====================================
+# Loudness recovery (THIS FIXES LOW VOLUME)
+# =====================================
+enhanced = rms_normalize(enhanced, TARGET_RMS_DB)
+enhanced = soft_compressor(enhanced, threshold=0.25, ratio=3)
 
-# ---------------------------
-# SNR computation
-# ---------------------------
-def compute_snr(clean, test):
-    min_len = min(len(clean), len(test))
-    clean = clean[:min_len]
-    test = test[:min_len]
-    noise = test - clean
-    return 10 * np.log10(np.mean(clean**2) / (np.mean(noise**2) + EPS))
+# Final peak safety
+enhanced /= np.max(np.abs(enhanced) + EPS)
 
-# NOTE: clean unavailable in real life
-snr_before = compute_snr(signal, signal)
-snr_after = compute_snr(signal, enhanced_signal)
+# =====================================
+# Save
+# =====================================
+wavfile.write(
+    OUTPUT_FILE,
+    fs,
+    enhanced.astype(np.float32)
+)
 
-# ---------------------------
-# Visualization
-# ---------------------------
-plt.figure(figsize=(10, 4))
-plt.specgram(signal, Fs=fs)
-plt.title("Original / Noisy Signal")
-plt.savefig("outputs/noisy_spectrogram.png")
-plt.close()
-
-plt.figure(figsize=(10, 4))
-plt.specgram(enhanced_signal, Fs=fs)
-plt.title("Enhanced Speech Output")
-plt.savefig("outputs/enhanced_spectrogram.png")
-plt.close()
-
-print("Processing complete.")
-print(f"Enhanced output saved to: {OUTPUT_FILE}")
+print("✅ Restaurant-tuned enhancement complete")
+print("➡ Output is now significantly louder and clearer")
+print(f"Saved as: {OUTPUT_FILE}")
