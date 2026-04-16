@@ -43,13 +43,17 @@ _, filtered_signal = istft(Zxx_filtered, fs=fs)
 filtered_signal /= np.max(np.abs(filtered_signal))
 
 # Save output
-wavfile.write('output_filtered.wav', fs, filtered_signal.astype(np.float32))
+wavfile.write('outputs/output_filtered.wav', fs, filtered_signal.astype(np.float32))
 
 # Compute SNR
 
 def compute_snr(clean, test):
-    noise = test - clean[:len(test)]
-    return 10 * np.log10(np.mean(clean[:len(test)]**2) / np.mean(noise**2))
+    min_len = min(len(clean), len(test))
+    clean = clean[:min_len]
+    test = test[:min_len]
+
+    noise = test - clean
+    return 10 * np.log10(np.mean(clean**2) / np.mean(noise**2))
 
 snr_before = compute_snr(signal, noisy_signal)
 snr_after = compute_snr(signal, filtered_signal)
